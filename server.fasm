@@ -1,0 +1,78 @@
+format ELF64 executable
+
+segment readable writable
+hello db "Server running on http://localhost:3000", 0xA
+hello_len = $-hello
+msg db "HTTP/1.1 200 OK", 0xD, 0xA, \
+		"Content-Type: text/html;charset=utf8", 0xD, 0xA, \
+		"Content-Length: 591", 0xD, 0xA, \
+		"Connection: close", 0xD, 0xA, 0xD, 0xA, \
+		"<h1>Autor: Bartłomiej Deska</h1><button onclick=f(51.23,22.55)>Lublin</button>", \
+		"<button onclick=f(52.22,20.98)>Warszawa</button><button onclick=f(50.06,19.93)>Kraków</button>", \
+		"<pre id=o></pre><script>function z(e){switch(e){case 0:return", 0x22, "sunny", 0x22, ";case 1:return", 0x22, "light overcast", 0x22, ";", \
+		"case 2:return", 0x22, "partial overcast", 0x22, ";case 3:return", 0x22, "overcast", 0x22, ";default:return", 0x22, "bad", 0x22, "}}function f(e,t){", \
+		"fetch(`https://api.open-meteo.com/v1/forecast?latitude=${e}&longitude=${t}&current=temperature_2m,weather_code`)", \
+		".then(e=>e.json()).then(e=>{o.innerHTML=`${e.current.temperature_2m}°C ${z(e.current.weather_code)}`})}</script>"
+msg_len = $-msg
+body_len equ 21
+socket_addr: db 2, 0x00, 0x0B, 0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 
+
+segment readable executable
+entry _start
+_start:
+	; print hello message
+	mov rax, 1
+	mov rdi, 1
+	mov rsi, hello
+	mov rdx, hello_len
+	syscall
+
+	; get the socket
+	; int64_t sock = syscall3(SYS_SOCKET, 2, 1, 0) // AF_INET, SOCK_STREAM
+	mov rax, 41
+	mov rdi, 2
+	mov rsi, 1
+	xor rdx, rdx
+	syscall
+	mov r8, rax
+
+	; syscall3(SYS_BIND, sock, (int64_t)addr, 16);
+	mov rax, 49
+	mov rdi, r8
+	mov rsi, socket_addr
+	mov rdx, 16
+	syscall
+	
+	; syscall2(SYS_LISTEN, sock, 10);
+	mov rax, 50
+	mov rdi, r8
+	mov rsi, 10
+	syscall
+	
+	; loop
+	L1:
+		; int64_t client_fd = syscall3(SYS_ACCEPT, sock, 0, 0);
+		mov rax, 43
+		mov rdi, r8
+		xor rsi, rsi
+		xor rdx, rdx
+		syscall
+		mov r9, rax
+
+		; if (client_fd >= 0)
+		cmp rax, 0
+		jb L1
+
+		; syscall3(SYS_WRITE, client_fd, (int64_t)msg, sizeof(msg) - 1)
+		mov rax, 1
+		mov rdi, r9
+		mov rsi, msg
+		mov rdx, msg_len
+		syscall
+
+		; syscall1(SYS_CLOSE, client_fd);
+		mov rax, 3
+		mov rdi, r9
+		syscall
+		jmp L1
+
